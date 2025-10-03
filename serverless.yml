@@ -1,0 +1,146 @@
+# "org" ensures this Service is used with the correct Serverless Framework Access Key.
+org: folkan
+# "service" is the name of this project. This will also be added to your AWS resource names.
+service: quiztopia-api-exam
+
+provider:
+  name: aws
+  runtime: nodejs20.x
+  region: eu-north-1
+  environment:
+    BCRYPT_ROUNDS: 10
+    JWT_SECRET: "mysecret"
+
+  iam:
+    role:
+      statements:
+        - Effect: Allow
+          Action:
+            - dynamodb:PutItem
+            - dynamodb:GetItem
+            - dynamodb:Query
+            - dynamodb:DeleteItem
+            - dynamodb:UpdateItem
+          Resource:
+            - arn:aws:dynamodb:${self:provider.region}:*:table/QuiztopiaTable
+            - arn:aws:dynamodb:${self:provider.region}:*:table/QuiztopiaTable/index/*
+
+  httpApi:
+    authorizers:
+      authorizer:
+        type: request
+        functionName: authorizer
+        payloadVersion: "2.0"
+        enableSimpleResponses: true
+        identitySource:
+          - $request.header.Authorization
+
+functions:
+  authorizer:
+    handler: functions/authorizer/authorizer.handler
+
+  signup:
+    handler: functions/auth/signup.handler
+    events:
+      - httpApi:
+          path: /auth/signup
+          method: post
+
+  login:
+    handler: functions/auth/login.handler
+    events:
+      - httpApi:
+          path: /auth/login
+          method: post
+
+  createQuiz:
+    handler: functions/quiz/createQuiz.handler
+    events:
+      - httpApi:
+          path: /quiz
+          method: post
+          authorizer: authorizer
+
+  getQuizzes:
+    handler: functions/quiz/getQuizzes.handler
+    events:
+      - httpApi:
+          path: /quiz
+          method: get
+
+  getQuizById:
+    handler: functions/quiz/getQuizById.handler
+    events:
+      - httpApi:
+          path: /quiz/{userId}/{quizId}
+          method: get
+
+  deleteQuiz:
+    handler: functions/quiz/deleteQuiz.handler
+    events:
+      - httpApi:
+          path: /quiz/{quizId}
+          method: delete
+          authorizer: authorizer
+
+  addQuestion:
+    handler: functions/question/addQuestion.handler
+    events:
+      - httpApi:
+          path: /quiz/question
+          method: post
+          authorizer: authorizer
+
+  addScore:
+    handler: functions/leaderboard/addScore.handler
+    events:
+      - httpApi:
+          path: /leaderboard
+          method: post
+          authorizer: authorizer
+
+  getLeaderboard:
+    handler: functions/leaderboard/getLeaderboard.handler
+    events:
+      - httpApi:
+          path: /leaderboard/{quizId}
+          method: get
+
+resources:
+  Resources:
+    QuiztopiaTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: QuiztopiaTable
+        AttributeDefinitions:
+          - AttributeName: pk
+            AttributeType: S
+          - AttributeName: sk
+            AttributeType: S
+          - AttributeName: GSI1PK
+            AttributeType: S
+          - AttributeName: GSI1SK
+            AttributeType: S
+          - AttributeName: username
+            AttributeType: S
+        KeySchema:
+          - AttributeName: pk
+            KeyType: HASH
+          - AttributeName: sk
+            KeyType: RANGE
+        GlobalSecondaryIndexes:
+          - IndexName: GSI1
+            KeySchema:
+              - AttributeName: GSI1PK
+                KeyType: HASH
+              - AttributeName: GSI1SK
+                KeyType: RANGE
+            Projection:
+              ProjectionType: ALL
+          - IndexName: GSI2
+            KeySchema:
+              - AttributeName: username
+                KeyType: HASH
+            Projection:
+              ProjectionType: ALL
+        BillingMode: PAY_PER_REQUEST
